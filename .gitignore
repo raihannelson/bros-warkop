@@ -1,0 +1,17 @@
+# Environment & secrets
+.env
+.env.*
+
+# Personal notes / non-app text files in workspace
+*.txt
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Logs & temporary files
+*.log
+tmp/
