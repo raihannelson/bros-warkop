@@ -5,27 +5,36 @@ if(!isset($_SESSION['user']) || $_SESSION['role']!= 'admin') { header("Location:
 
 // TAMBAH MENU
 if(isset($_POST['tambah'])){
-    $nama=mysqli_real_escape_string($conn, $_POST['nama']); $harga=(int)$_POST['harga']; $kategori=mysqli_real_escape_string($conn, $_POST['kategori']);
-    mysqli_query($conn,"INSERT INTO menu (nama_menu, harga, kategori, status) VALUES ('$nama','$harga','$kategori','tersedia')");
+    $nama=trim($_POST['nama']); $harga=(int)$_POST['harga']; $kategori=trim($_POST['kategori']);
+    $stmt = $pdo->prepare("INSERT INTO menu (nama_menu, harga, harga_panas, harga_dingin, kategori, status) VALUES (?, ?, ?, ?, ?, 'tersedia')");
+    $stmt->execute([$nama, $harga, $harga, $harga, $kategori]);
     header("Location: admin_dashboard.php");
     exit;
 }
 
 // EDIT MENU
 if(isset($_POST['edit'])){
-    $id=(int)$_POST['id']; $nama=mysqli_real_escape_string($conn, $_POST['nama']); $harga=(int)$_POST['harga']; $kategori=mysqli_real_escape_string($conn, $_POST['kategori']);
-    mysqli_query($conn,"UPDATE menu SET nama_menu='$nama', harga='$harga', kategori='$kategori' WHERE id=$id");
+    $id=(int)$_POST['id']; $nama=trim($_POST['nama']); $harga=(int)$_POST['harga']; $kategori=trim($_POST['kategori']);
+    $stmt = $pdo->prepare("UPDATE menu SET nama_menu = ?, harga = ?, harga_panas = ?, harga_dingin = ?, kategori = ? WHERE id = ?");
+    $stmt->execute([$nama, $harga, $harga, $harga, $kategori, $id]);
     header("Location: admin_dashboard.php");
     exit;
 }
 
 // HAPUS MENU
-if(isset($_GET['hapus'])){ $id=(int)$_GET['hapus']; mysqli_query($conn,"DELETE FROM menu WHERE id=$id"); header("Location: admin_dashboard.php"); exit; }
+if(isset($_GET['hapus'])){
+    $id=(int)$_GET['hapus'];
+    $stmt = $pdo->prepare("DELETE FROM menu WHERE id = ?");
+    $stmt->execute([$id]);
+    header("Location: admin_dashboard.php");
+    exit;
+}
 
 // SET SOLD OUT
 if(isset($_GET['soldout'])){
     $id=(int)$_GET['soldout'];
-    mysqli_query($conn,"UPDATE menu SET status='soldout' WHERE id=$id");
+    $stmt = $pdo->prepare("UPDATE menu SET status = 'soldout' WHERE id = ?");
+    $stmt->execute([$id]);
     header("Location: admin_dashboard.php");
     exit;
 }
@@ -33,7 +42,8 @@ if(isset($_GET['soldout'])){
 // SET TERSEDIA
 if(isset($_GET['tersedia'])){
     $id=(int)$_GET['tersedia'];
-    mysqli_query($conn,"UPDATE menu SET status='tersedia' WHERE id=$id");
+    $stmt = $pdo->prepare("UPDATE menu SET status = 'tersedia' WHERE id = ?");
+    $stmt->execute([$id]);
     header("Location: admin_dashboard.php");
     exit;
 }
@@ -89,7 +99,7 @@ button{padding:10px 18px; background:linear-gradient(135deg,#FF6B00,#FF8524); bo
     <a href="kasir.php" style="background:#4CAF50; color:white; padding:10px; border-radius:5px; text-decoration:none;">Ke Halaman Kasir</a>
     <table class="tabel">
         <tr><th>No</th><th>Nama</th><th>Harga</th><th>Kategori</th><th>Status</th><th>Aksi</th></tr>
-        <?php $no=1; $q=mysqli_query($conn,"SELECT * FROM menu ORDER BY kategori, nama_menu"); while($d=mysqli_fetch_assoc($q)){
+        <?php $no=1; $menus=$pdo->query("SELECT * FROM menu ORDER BY kategori, nama_menu")->fetchAll(); foreach($menus as $d){
             $is_tersedia = ($d['status'] === 'tersedia');
         ?>
         <tr style="background:<?=!$is_tersedia?'#3a1f1f':''?>">

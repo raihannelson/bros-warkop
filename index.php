@@ -7,14 +7,19 @@ $kat = isset($_GET['kat'])? $_GET['kat'] : 'minuman';
 
 // TAMBAH KE KERANJANG
 if(isset($_GET['add'])){
-    $id = (int)$_GET['add']; $jenis = $_GET['jenis'];
-    $m = mysqli_fetch_assoc(mysqli_query($conn, "SELECT * FROM menu WHERE id=$id"));
+    $id = (int)$_GET['add']; $jenis = $_GET['jenis'] ?? 'normal';
+    $stmtMenu = $pdo->prepare("SELECT * FROM menu WHERE id = ?");
+    $stmtMenu->execute([$id]);
+    $m = $stmtMenu->fetch();
+    if (!$m) {
+        header("Location: index.php?kat=" . urlencode($kat)); exit;
+    }
 
     // Tentukan harga
-    if($m['kategori'] == 'minuman'){
+    if(strtolower($m['kategori']) == 'minuman'){
         $harga = ($jenis == 'dingin')? $m['harga_dingin'] : $m['harga_panas'];
     } else {
-        $harga = $m['harga_panas'];
+        $harga = $m['harga_panas'] ?: $m['harga'];
         $jenis = 'normal';
     }
 
@@ -42,32 +47,42 @@ if(isset($_GET['hapus_item'])){
 
 // KIRIM PESAN KE DATABASE
 if(isset($_POST['kirim_pesanan'])){
-    $nama_raw = trim($_POST['nama_pelanggan']);
-    $nama = mysqli_real_escape_string($conn, $nama_raw);
+    $nama_raw = trim($_POST['nama_pelanggan'] ?? '');
     $metode = (isset($_POST['metode_bayar']) && $_POST['metode_bayar'] === 'qris') ? 'qris' : 'tunai';
-    if(empty($nama)){
+    if(empty($nama_raw)){
         echo "<script>alert('Nama wajib diisi');</script>";
     } elseif(empty($_SESSION['order'])){
-        header("Location: index.php?kat=$kat"); exit;
+        header("Location: index.php?kat=" . urlencode($kat)); exit;
     } else {
         $tgl = date('Y-m-d H:i:s');
         $total = 0;
 
-        // 1. Simpan ke tabel pesanan
-        mysqli_query($conn,"INSERT INTO pesanan(nama_kasir,nama_pelanggan,nama_pemesan,tanggal,total_harga,status,metode_bayar) VALUES('Pelanggan','$nama','$nama','$tgl','0','pending','$metode')");
-        $id_pesanan = mysqli_insert_id($conn);
+        $pdo->beginTransaction();
+        try {
+            // 1. Simpan ke tabel pesanan
+            $stmtOrder = $pdo->prepare("INSERT INTO pesanan(nama_kasir,nama_pelanggan,nama_pemesan,tanggal,total_harga,status,metode_bayar) VALUES('Pelanggan',?,?,?,'0','pending',?) RETURNING id");
+            $stmtOrder->execute([$nama_raw, $nama_raw, $tgl, $metode]);
+            $id_pesanan = (int)$stmtOrder->fetchColumn();
 
-        // 2. Simpan detail pesanan
-        foreach($_SESSION['order'] as $item){
-            $hj = $item['harga'];
-            $total += $hj * $item['jumlah'];
-            $jenis_db = ($item['jenis'] == 'normal')? '' : mysqli_real_escape_string($conn, $item['jenis']);
-            $nama_menu_db = mysqli_real_escape_string($conn, $item['nama']);
-            mysqli_query($conn,"INSERT INTO detail_pesanan(id_pesanan,id_menu,nama_menu,harga_jual,jumlah,modal,jenis) VALUES('$id_pesanan','$item[id]','$nama_menu_db','$hj','$item[jumlah]','0','$jenis_db')");
+            // 2. Simpan detail pesanan
+            $stmtDetail = $pdo->prepare("INSERT INTO detail_pesanan(id_pesanan,id_menu,nama_menu,harga_jual,jumlah,modal,jenis) VALUES(?,?,?,?,?,0,?)");
+            foreach($_SESSION['order'] as $item){
+                $hj = (int)$item['harga'];
+                $qty = (int)$item['jumlah'];
+                $total += $hj * $qty;
+                $jenis_db = ($item['jenis'] == 'normal')? '' : $item['jenis'];
+                $stmtDetail->execute([$id_pesanan, (int)$item['id'], $item['nama'], $hj, $qty, $jenis_db]);
+            }
+
+            // 3. Update total harga
+            $stmtUpdate = $pdo->prepare("UPDATE pesanan SET total_harga = ? WHERE id = ?");
+            $stmtUpdate->execute([$total, $id_pesanan]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
         }
 
-        // 3. Update total harga
-        mysqli_query($conn,"UPDATE pesanan SET total_harga='$total' WHERE id=$id_pesanan");
         unset($_SESSION['order']);
         $_SESSION['pesanan_sukses'] = [
             'id' => $id_pesanan,
@@ -75,7 +90,7 @@ if(isset($_POST['kirim_pesanan'])){
             'total' => $total,
             'metode' => $metode
         ];
-        header("Location: index.php?kat=$kat"); exit;
+        header("Location: index.php?kat=" . urlencode($kat)); exit;
     }
 }
 
@@ -469,27 +484,30 @@ header{
 
 <div class="menu-container">
 <div class="grid">
-<?php $q = mysqli_query($conn, "SELECT * FROM menu WHERE kategori='$kat' AND status='tersedia' ORDER BY nama_menu ASC");
-while($d = mysqli_fetch_assoc($q)){?>
+<?php
+$stmtMenuList = $pdo->prepare("SELECT * FROM menu WHERE LOWER(kategori) = LOWER(?) AND status = 'tersedia' ORDER BY nama_menu ASC");
+$stmtMenuList->execute([$kat]);
+$menuList = $stmtMenuList->fetchAll();
+foreach($menuList as $d){?>
     <div class="card">
         <div class="card-img-wrap">
-            <img src="img/<?=$d['gambar']?>" onerror="this.src='https://via.placeholder.com/300x225/1C1C22/FF6B00?text=BRO%27S+WARKOP'">
+            <img src="img/<?=htmlspecialchars($d['gambar'])?>" onerror="this.src='https://via.placeholder.com/300x225/1C1C22/FF6B00?text=BRO%27S+WARKOP'">
         </div>
         <div class="card-body">
             <div class="card-info">
                 <h4><?=htmlspecialchars($d['nama_menu'])?></h4>
-                <?php if($d['kategori'] == 'minuman'){?>
+                <?php if(strtolower($d['kategori']) == 'minuman'){?>
                     <div class="price-list">
                         <div class="price-row"><span>Panas</span><b>Rp<?=number_format($d['harga_panas'])?></b></div>
                         <div class="price-row"><span>Dingin</span><b>Rp<?=number_format($d['harga_dingin'])?></b></div>
                     </div>
                 <?php } else {?>
                     <div class="price-list">
-                        <div class="price-single">Rp<?=number_format($d['harga_panas'])?></div>
+                        <div class="price-single">Rp<?=number_format($d['harga_panas'] ?: $d['harga'])?></div>
                     </div>
                 <?php }?>
             </div>
-            <?php if($d['kategori'] == 'minuman'){?>
+            <?php if(strtolower($d['kategori']) == 'minuman'){?>
                 <div class="btn-jenis">
                     <a href="index.php?add=<?=$d['id']?>&jenis=panas&kat=<?=$kat?>" class="panas">PANAS</a>
                     <a href="index.php?add=<?=$d['id']?>&jenis=dingin&kat=<?=$kat?>" class="dingin">DINGIN</a>

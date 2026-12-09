@@ -6,12 +6,13 @@ if(isset($_SESSION['admin'])) header("Location: admin_dashboard.php");
 
 $err = "";
 if($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $u = mysqli_real_escape_string($conn, $_POST['u']);
-    $p = $_POST['p'];
+    $u = trim($_POST['u'] ?? '');
+    $p = $_POST['p'] ?? '';
     // Login sesuai permintaan kamu
     if($u == 'raihannelson' && $p == 'hanifj1mmy') {
         $_SESSION['admin'] = $u;
         header("Location: admin_dashboard.php");
+        exit;
     } else {
         $err = "Username/Password Salah!";
     }

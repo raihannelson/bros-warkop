@@ -1,8 +1,15 @@
 <?php
 include 'koneksi.php';
-$id = (int)$_GET['id'];
-$o = mysqli_fetch_assoc(mysqli_query($conn, "SELECT * FROM pesanan WHERE id=$id"));
-$items = mysqli_query($conn, "SELECT * FROM detail_pesanan WHERE id_pesanan=$id");
+$id = (int)($_GET['id'] ?? 0);
+$stmtO = $pdo->prepare("SELECT * FROM pesanan WHERE id = ?");
+$stmtO->execute([$id]);
+$o = $stmtO->fetch();
+if (!$o) {
+    die("Pesanan tidak ditemukan.");
+}
+$stmtItems = $pdo->prepare("SELECT * FROM detail_pesanan WHERE id_pesanan = ?");
+$stmtItems->execute([$id]);
+$items = $stmtItems->fetchAll();
 ?>
 <!DOCTYPE html>
 <html>
@@ -17,18 +24,18 @@ hr{border:none; border-top:1px dashed #000; margin:5px 0;}
 <body onload="window.print()">
     <div class="center"><strong>BRO'S WARKOP</strong><br>Struk Pesanan</div><hr>
     No: #<?=$o['id']?><br>
-    Nama: <?=$o['nama_pelanggan']?><br>
+    Nama: <?=htmlspecialchars($o['nama_pelanggan'] ?? '')?><br>
     Tgl: <?=date('d/m/Y H:i', strtotime($o['tanggal']))?><hr>
-    <?php while($it = mysqli_fetch_assoc($items)): 
+    <?php foreach($items as $it): 
         $jenis = $it['jenis']? "(".ucfirst($it['jenis']).")" : "";
         $sub = $it['harga_jual']*$it['jumlah'];
     ?>
-        <?=$it['nama_menu']?> <?=$jenis?> x<?=$it['jumlah']?> <br>
+        <?=htmlspecialchars($it['nama_menu'])?> <?=htmlspecialchars($jenis)?> x<?=$it['jumlah']?> <br>
         Rp <?=number_format($sub)?><br>
-    <?php endwhile; ?>
+    <?php endforeach; ?>
     <hr>
     <div style="text-align:right;"><b>TOTAL: Rp <?=number_format($o['total_harga'])?></b></div>
-    METODE: <?=strtoupper($o['metode_bayar'])?><br>
+    METODE: <?=strtoupper(htmlspecialchars($o['metode_bayar'] ?? 'TUNAI'))?><br>
     <hr><div class="center">Terima Kasih!</div>
     <script>setTimeout(() => window.close(), 500);</script>
 </body>

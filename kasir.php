@@ -5,22 +5,25 @@ if(!isset($_SESSION['user'])) header("Location: login.php");
 
 // TAMBAH PENGELUARAN
 if(isset($_POST['simpan_pengeluaran'])){
-    $kategori=$_POST['kategori']; $ket=$_POST['keterangan']; $jumlah=$_POST['jumlah']; $user=$_SESSION['user'];
-    mysqli_query($conn,"INSERT INTO pengeluaran (kategori, keterangan, jumlah, user) VALUES ('$kategori','$ket','$jumlah','$user')");
+    $kategori=trim($_POST['kategori']); $ket=trim($_POST['keterangan']); $jumlah=(int)$_POST['jumlah']; $user=$_SESSION['user'];
+    $stmt = $pdo->prepare('INSERT INTO pengeluaran (kategori, keterangan, jumlah, "user") VALUES (?, ?, ?, ?)');
+    $stmt->execute([$kategori, $ket, $jumlah, $user]);
     header("Location: kasir.php?page=pengeluaran");
+    exit;
 }
 
 // HAPUS PENGELUARAN - INI BARUNYA
 if(isset($_GET['hapus_pengeluaran'])){ 
     $id=(int)$_GET['hapus_pengeluaran']; 
-    mysqli_query($conn,"DELETE FROM pengeluaran WHERE id=$id"); 
+    $stmt = $pdo->prepare("DELETE FROM pengeluaran WHERE id = ?");
+    $stmt->execute([$id]); 
     header("Location: kasir.php?page=pengeluaran"); 
     exit; 
 }
 
 // UPDATE STATUS PESAN
-if(isset($_GET['proses'])){ $id=(int)$_GET['proses']; mysqli_query($conn,"UPDATE pesanan SET status='proses' WHERE id=$id"); header("Location: kasir.php?filter=proses"); exit; }
-if(isset($_GET['selesai'])){ $id=(int)$_GET['selesai']; mysqli_query($conn,"UPDATE pesanan SET status='selesai' WHERE id=$id"); header("Location: kasir.php?filter=selesai"); exit; }
+if(isset($_GET['proses'])){ $id=(int)$_GET['proses']; $pdo->prepare("UPDATE pesanan SET status = 'proses' WHERE id = ?")->execute([$id]); header("Location: kasir.php?filter=proses"); exit; }
+if(isset($_GET['selesai'])){ $id=(int)$_GET['selesai']; $pdo->prepare("UPDATE pesanan SET status = 'selesai' WHERE id = ?")->execute([$id]); header("Location: kasir.php?filter=selesai"); exit; }
 
 $page = isset($_GET['page']) ? $_GET['page'] : 'pesanan';
 $filter = isset($_GET['filter']) ? $_GET['filter'] : 'pending';
@@ -91,20 +94,24 @@ header h1{color:var(--kuning); margin:0; font-size:20px;}
         <a href="kasir.php?page=pesanan&filter=selesai" class="<?=($filter=='selesai')?'active':''?>">Selesai</a>
     </div>
     <div class="grid-kasir">
-    <?php $q = mysqli_query($conn, "SELECT * FROM pesanan WHERE status='$filter' ORDER BY tanggal ASC");
-    if(mysqli_num_rows($q) == 0){ echo "<div class='kosong'>Belum ada pesanan '$filter'</div>"; }
-    while($p = mysqli_fetch_assoc($q)){ $id=$p['id'];
+    <?php
+    $stmtQ = $pdo->prepare("SELECT * FROM pesanan WHERE status = ? ORDER BY tanggal ASC");
+    $stmtQ->execute([$filter]);
+    $pesananList = $stmtQ->fetchAll();
+    if(count($pesananList) == 0){ echo "<div class='kosong'>Belum ada pesanan '".htmlspecialchars($filter)."'</div>"; }
+    $stmtDetail = $pdo->prepare("SELECT * FROM detail_pesanan WHERE id_pesanan = ?");
+    foreach($pesananList as $p){ $id=$p['id'];
         $metode = (!empty($p['metode_bayar']) && $p['metode_bayar'] !== '-') ? strtoupper($p['metode_bayar']) : 'TUNAI';
         $badge_bg = ($metode === 'QRIS') ? '#00BCD4' : '#4CAF50';
     ?>
         <div class='card-pesanan <?=$filter?>'>
-            <h3>Pesanan #<?=$id?> <span style="background:#555; padding:3px 8px; border-radius:5px; font-size:11px;"><?=$p['nama_pelanggan']?></span></h3>
+            <h3>Pesanan #<?=$id?> <span style="background:#555; padding:3px 8px; border-radius:5px; font-size:11px;"><?=htmlspecialchars($p['nama_pelanggan'])?></span></h3>
             <div style="font-size:13px; color:#BBB; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
                 <span>Jam: <?=date('d/m H:i', strtotime($p['tanggal']))?></span>
                 <span style="background:<?=$badge_bg?>; color:#000; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:bold;"><?=$metode?></span>
             </div>
             <div class='item-list'>
-            <?php $dq=mysqli_query($conn,"SELECT * FROM detail_pesanan WHERE id_pesanan=$id"); while($d=mysqli_fetch_assoc($dq)){ $jenis=$d['jenis']? "(".ucfirst($d['jenis']).")" : ""; $sub=$d['harga_jual']*$d['jumlah']; echo "<div><span>$d[nama_menu] $jenis x$d[jumlah]</span><span>Rp".number_format($sub)."</span></div>"; }?>
+            <?php $stmtDetail->execute([$id]); $details = $stmtDetail->fetchAll(); foreach($details as $d){ $jenis=$d['jenis']? "(".ucfirst($d['jenis']).")" : ""; $sub=$d['harga_jual']*$d['jumlah']; echo "<div><span>".htmlspecialchars($d['nama_menu'])." ".htmlspecialchars($jenis)." x$d[jumlah]</span><span>Rp".number_format($sub)."</span></div>"; }?>
             </div>
             <div class='total'>Total: Rp<?=number_format($p['total_harga'])?></div>
             <div class='btn-aksi'>
@@ -128,8 +135,12 @@ header h1{color:var(--kuning); margin:0; font-size:20px;}
         </form>
 
         <?php 
-        $q_omset = mysqli_query($conn,"SELECT SUM(total_harga) as omset FROM pesanan WHERE status='selesai' AND DATE(tanggal) BETWEEN '$tgl_awal' AND '$tgl_akhir'"); $omset = mysqli_fetch_assoc($q_omset)['omset'] ?? 0;
-        $q_pengeluaran = mysqli_query($conn,"SELECT SUM(jumlah) as total FROM pengeluaran WHERE DATE(tanggal) BETWEEN '$tgl_awal' AND '$tgl_akhir'"); $pengeluaran = mysqli_fetch_assoc($q_pengeluaran)['total'] ?? 0;
+        $stmtOmset = $pdo->prepare("SELECT COALESCE(SUM(total_harga), 0) AS omset FROM pesanan WHERE status = 'selesai' AND DATE(tanggal) BETWEEN ? AND ?");
+        $stmtOmset->execute([$tgl_awal, $tgl_akhir]);
+        $omset = (int)$stmtOmset->fetchColumn();
+        $stmtPengeluaran = $pdo->prepare("SELECT COALESCE(SUM(jumlah), 0) AS total FROM pengeluaran WHERE DATE(tanggal) BETWEEN ? AND ?");
+        $stmtPengeluaran->execute([$tgl_awal, $tgl_akhir]);
+        $pengeluaran = (int)$stmtPengeluaran->fetchColumn();
         $laba = $omset - $pengeluaran;
         ?>
         <div class="kartu-omset">
@@ -152,8 +163,8 @@ header h1{color:var(--kuning); margin:0; font-size:20px;}
         <h3 style="margin-top:20px;">Riwayat Pengeluaran</h3>
         <table class="tabel-laporan">
             <tr><th>Tanggal</th><th>Kategori</th><th>Keterangan</th><th>Jumlah</th><th>User</th><th>Aksi</th></tr>
-            <?php $q=mysqli_query($conn,"SELECT * FROM pengeluaran ORDER BY tanggal DESC LIMIT 50");
-            while($d=mysqli_fetch_assoc($q)){?>
+            <?php $pengeluaranList=$pdo->query("SELECT * FROM pengeluaran ORDER BY tanggal DESC LIMIT 50")->fetchAll();
+            foreach($pengeluaranList as $d){?>
             <tr>
                 <td><?=date('d/m/Y H:i', strtotime($d['tanggal']))?></td>
                 <td><?=$d['kategori']?></td>

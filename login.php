@@ -5,14 +5,16 @@ if(isset($_SESSION['user'])) header("Location: dashboard.php");
 
 $err = "";
 if($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $u = mysqli_real_escape_string($conn, $_POST['u']);
-    $p = mysqli_real_escape_string($conn, $_POST['p']);
-    $q = mysqli_query($conn,"SELECT * FROM users WHERE username='$u' AND password='$p'");
-    if(mysqli_num_rows($q) > 0) {
-        $data = mysqli_fetch_assoc($q);
+    $u = trim($_POST['u'] ?? '');
+    $p = $_POST['p'] ?? '';
+    $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ? AND password = ?");
+    $stmt->execute([$u, $p]);
+    $data = $stmt->fetch();
+    if($data) {
         $_SESSION['user'] = $data['username'];
         $_SESSION['role'] = $data['role'];
         header("Location: dashboard.php");
+        exit;
     } else {
         $err = "Username/Password Salah!";
     }
